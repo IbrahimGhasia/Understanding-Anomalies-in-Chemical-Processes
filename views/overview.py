@@ -14,7 +14,7 @@ from core.config import AFTER, BEFORE, OPERATING_POINTS, SENSOR_LIST, SENSORS, S
 from core.data import load_run
 from core.navigation import open_explore
 
-st.title("Anomalies in Batch Distillation")
+st.title("Distillation Anomaly Explorer")
 st.caption("Task 1 · How do sensor readings change when an anomaly occurs?")
 
 

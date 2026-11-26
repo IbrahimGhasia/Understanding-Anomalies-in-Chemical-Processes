@@ -1,6 +1,6 @@
 # Understanding Anomalies in Chemical Processes
 
-Streamlit dashboard for the Visualization & AI master project (VIA group, RPTU).
+**Distillation Anomaly Explorer**: a Streamlit dashboard for the Visualization & AI master project (VIA group, RPTU).
 
 **Task 1: how do sensor readings change when an anomaly occurs?**
 The dashboard plots the 11 project sensors of each anomalous batch-distillation run,
