@@ -68,6 +68,9 @@ st.caption(
     "Click a cell to open that sensor's chart."
 )
 
+# hand cursor over the cells, so they look clickable (Plotly shows a "move" cursor by default)
+st.html("<style>.st-key-heatmap .nsewdrag { cursor: pointer !important; }</style>")
+
 disturbances = {op: ", ".join(events.loc[events["op"] == op, "type"].unique()) for op in ops}
 clicked = st.plotly_chart(
     heatmap_chart(change_score_table(ops)[selected_sensors], disturbances),
