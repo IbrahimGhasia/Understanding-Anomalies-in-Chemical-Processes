@@ -12,6 +12,7 @@ from core.analysis import all_events, change_score_table, describe
 from core.charts import anomaly_chart, heatmap_chart
 from core.config import AFTER, BEFORE, OPERATING_POINTS, SENSOR_LIST, SENSORS, SHORT_NAMES
 from core.data import load_run
+from core.navigation import open_explore
 
 st.title("Anomalies in Batch Distillation")
 st.caption("Task 1 · How do sensor readings change when an anomaly occurs?")
@@ -20,9 +21,21 @@ st.caption("Task 1 · How do sensor readings change when an anomaly occurs?")
 # =============================================================================
 # Sidebar: filters
 # =============================================================================
-selected_ops = st.sidebar.multiselect("Operating points", OPERATING_POINTS, default=OPERATING_POINTS)
+# Streamlit forgets widget values when you leave a page, so the filters are kept
+# in keep_* and copied back into the widgets (keys f_*) on every run. That way
+# they are still set when you come back from the explore page.
+ss = st.session_state
+ss.setdefault("keep_ops", OPERATING_POINTS)
+ss.setdefault("keep_sensors", SENSOR_LIST)
+ss.f_ops, ss.f_sensors = ss.keep_ops, ss.keep_sensors
+
+selected_ops = st.sidebar.multiselect(
+    "Operating points", OPERATING_POINTS, key="f_ops",
+    on_change=lambda: ss.update(keep_ops=ss.f_ops),
+)
 selected_sensors = st.sidebar.multiselect(
-    "Sensors", SENSOR_LIST, default=SENSOR_LIST,
+    "Sensors", SENSOR_LIST, key="f_sensors",
+    on_change=lambda: ss.update(keep_sensors=ss.f_sensors),
     format_func=lambda s: f"{s} – {SHORT_NAMES[s]}",
 )
 if not selected_ops or not selected_sensors:
@@ -50,11 +63,19 @@ c4.metric("Recovered within 15 min", f"{shown['recovered_at'].notna().sum()} / {
 # 2. Heatmap: which sensors react?
 # =============================================================================
 st.header("Which sensors react?")
-st.caption("Darker cell = the sensor changed more during the anomalies. White = no reaction.")
-st.page_link("views/guide.py", label="How to read this heatmap", icon="📖")
+st.caption(
+    "Darker cell = the sensor changed more during the anomalies. White = no reaction. "
+    "Click a cell to open that sensor's chart."
+)
 
-row_labels = [f"{op} · {', '.join(events.loc[events['op'] == op, 'type'].unique())}" for op in ops]
-st.plotly_chart(heatmap_chart(change_score_table(ops)[selected_sensors], row_labels))
+disturbances = {op: ", ".join(events.loc[events["op"] == op, "type"].unique()) for op in ops}
+clicked = st.plotly_chart(
+    heatmap_chart(change_score_table(ops)[selected_sensors], disturbances),
+    on_select="rerun", selection_mode="points", key="heatmap",
+)
+if clicked.selection.points:
+    cell = clicked.selection.points[0]
+    open_explore(cell["y"], cell["x"])  # whole run, all anomalies shaded
 
 
 # =============================================================================
@@ -86,11 +107,7 @@ def anomaly_card(e):
     )
 
     if st.button("Open details →", key=f"open_{e['op']}_{e['nr']}"):
-        # tell the explore page what to show, then switch to it
-        st.session_state.sel_op = e["op"]
-        st.session_state.sel_sensor = e["sensor"]
-        st.session_state.sel_anomaly = int(e["nr"])
-        st.switch_page("views/explore.py")
+        open_explore(e["op"], e["sensor"], int(e["nr"]))
 
 
 for op in ops:

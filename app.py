@@ -28,6 +28,5 @@ st.html("""
 page = st.navigation([
     st.Page("views/overview.py", title="Overview", icon="🏠", default=True),
     st.Page("views/explore.py", title="Explore an anomaly", icon="🔍"),
-    st.Page("views/guide.py", title="How to read the charts", icon="📖"),
 ])
 page.run()

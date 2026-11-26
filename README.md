@@ -25,10 +25,10 @@ core/
   data.py            reading CSV measurements and YAML annotations
   analysis.py        calculations: change scores, before/during/after facts
   charts.py          Plotly figures
+  navigation.py      moving between pages (selection in the URL, back button)
 views/
   overview.py        page 1: key numbers, heatmap, one small chart per anomaly
   explore.py         page 2: one operating point / sensor / anomaly in detail
-  guide.py           page 3: how to read the charts
 ```
 
 ## Data

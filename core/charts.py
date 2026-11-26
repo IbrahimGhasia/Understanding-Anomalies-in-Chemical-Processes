@@ -3,50 +3,55 @@ import plotly.graph_objects as go
 
 from .config import (
     ANOMALY_COLOR, HEATMAP_MAX, LINE_COLOR, NORMAL_COLOR, NORMAL_RUN_COLOR,
-    SENSOR_LIST, SENSORS, SHORT_NAMES,
+    SENSORS,
 )
-
-
-def two_lines(text):
-    """Split a label at the middle space so it fits under a narrow column."""
-    words = text.split()
-    half = (len(words) + 1) // 2
-    return " ".join(words[:half]) + "<br>" + " ".join(words[half:])
 
 
 # =============================================================================
 # Heatmap: which sensors react at which operating point
 # =============================================================================
-def heatmap_chart(scores, row_labels):
-    """scores: rows = operating points, columns = sensors (see analysis.change_score_table)."""
-    sensors = list(scores.columns)
-    # full description per cell, shown on hover
-    full_names = [[SENSORS[s] for s in sensors] for _ in row_labels]
+def heatmap_chart(scores, disturbances):
+    """scores: rows = operating points, columns = sensors (see analysis.change_score_table).
+    disturbances: {operating point: what was done}, shown on hover.
+    """
+    ops, sensors = list(scores.index), list(scores.columns)
 
     fig = go.Figure(go.Heatmap(
         x=sensors,
-        y=row_labels,
+        y=ops,
         z=scores.values,
         zmin=0,
         zmax=HEATMAP_MAX,
         colorscale="Reds",
         texttemplate="%{z}",
-        customdata=full_names,
         colorbar=dict(title="Change<br>(× normal)"),
-        hovertemplate=(
-            "%{y}<br><b>%{x}</b> – %{customdata}<br>"
-            "changed %{z}× its normal fluctuation<extra></extra>"
-        ),
+        hoverinfo="skip",  # hover text comes from the invisible markers below
     ))
-    # x-axis: sensor ID in bold + everyday name underneath
-    fig.update_xaxes(
-        tickmode="array",
-        tickvals=sensors,
-        ticktext=[f"<b>{s}</b><br>{two_lines(SHORT_NAMES[s])}" for s in sensors],
-        side="bottom",
-    )
-    fig.update_yaxes(autorange="reversed")  # first operating point on top
-    fig.update_layout(height=100 + 45 * len(row_labels), margin=dict(l=10, r=10, t=10, b=10))
+
+    # Heatmap cells can't be selected in Plotly, so an invisible square marker sits on
+    # every cell: clicking it selects that point, which st.plotly_chart(on_select=...) reports.
+    cells = [(op, s) for op in ops for s in sensors]
+    fig.add_trace(go.Scatter(
+        x=[s for _, s in cells],
+        y=[op for op, _ in cells],
+        mode="markers",
+        marker=dict(symbol="square", size=40, color="rgba(0,0,0,0)"),
+        selected=dict(marker=dict(opacity=0)),
+        unselected=dict(marker=dict(opacity=0)),
+        customdata=[[disturbances[op], SENSORS[s], scores.at[op, s]] for op, s in cells],
+        hovertemplate=(
+            "<b>%{y}</b> · %{customdata[0]}<br><b>%{x}</b> – %{customdata[1]}<br>"
+            "changed %{customdata[2]}× its normal fluctuation<br>"
+            "<i>click to open the chart</i><extra></extra>"
+        ),
+        showlegend=False,
+    ))
+    # fixed ranges at the cell edges, otherwise the markers add padding around the heatmap
+    fig.update_xaxes(side="bottom", tickfont=dict(size=13), tickangle=0,
+                     range=[-0.5, len(sensors) - 0.5])
+    fig.update_yaxes(tickfont=dict(size=13),
+                     range=[len(ops) - 0.5, -0.5])  # reversed: first operating point on top
+    fig.update_layout(height=80 + 45 * len(ops), margin=dict(l=10, r=10, t=10, b=10))
     return fig
 
 
@@ -127,26 +132,29 @@ def anomaly_chart(window, sensor, start, end, facts, label=None, compact=False):
 # =============================================================================
 # Compare with normal operation: normal run(s) and anomalous run overlaid
 # =============================================================================
-def comparison_chart(runs, sensor, intervals, x_range=None):
+def comparison_chart(runs, sensor, intervals, highlight=None):
     """runs: {name: DataFrame with 'minutes'} (see analysis.runs_for_comparison).
     intervals: anomalies as (start, end) in minutes since start.
-    x_range: optional (from, to) in minutes to zoom in.
+    highlight: optional index into intervals; that anomaly is drawn darker and labelled,
+    the others lighter, so the whole run stays visible for context.
     """
     fig = go.Figure()
     for name, df in runs.items():
-        if x_range is not None:  # cut to the window so the y-axis fits the zoomed part
-            df = df[df["minutes"].between(*x_range)]
         is_normal = name.startswith("Normal")
         fig.add_trace(go.Scatter(
             x=df["minutes"], y=df[sensor], mode="lines", name=name,
             line=dict(color=NORMAL_RUN_COLOR if is_normal else LINE_COLOR, width=1.3),
             opacity=0.8 if is_normal else 1,
         ))
-    for start, end in intervals:
-        fig.add_vrect(x0=start, x1=end, fillcolor=ANOMALY_COLOR, opacity=0.15, line_width=0)
+    for i, (start, end) in enumerate(intervals):
+        selected = highlight is None or i == highlight
+        label = dict(annotation_text=f"Anomaly {i + 1}", annotation_position="top left")
+        fig.add_vrect(
+            x0=start, x1=end, fillcolor=ANOMALY_COLOR, line_width=0,
+            opacity=0.2 if selected else 0.07,
+            **(label if i == highlight else {}),
+        )
 
-    if x_range is not None:
-        fig.update_xaxes(range=list(x_range))
     fig.update_xaxes(title="Minutes since start of run")
     fig.update_yaxes(title=sensor)
     fig.update_layout(
