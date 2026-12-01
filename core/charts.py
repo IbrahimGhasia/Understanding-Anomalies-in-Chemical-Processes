@@ -10,48 +10,61 @@ from .config import (
 # =============================================================================
 # Heatmap: which sensors react at which operating point
 # =============================================================================
-def heatmap_chart(scores, disturbances):
+def heatmap_chart(scores, disturbances, selected=None):
     """scores: rows = operating points, columns = sensors (see analysis.change_score_table).
     disturbances: {operating point: what was done}, shown on hover.
+    selected: (operating point, sensor) of the cell to outline.
+
+    Drawn transposed (sensors as rows, operating points as columns), so it fits a narrow column.
     """
     ops, sensors = list(scores.index), list(scores.columns)
 
     fig = go.Figure(go.Heatmap(
-        x=sensors,
-        y=ops,
-        z=scores.values,
+        x=ops,
+        y=sensors,
+        z=scores.T.values,
         zmin=0,
         zmax=HEATMAP_MAX,
         colorscale="Reds",
-        texttemplate="%{z}",
-        colorbar=dict(title="Change<br>(× normal)"),
+        texttemplate="%{z:.0f}",
+        textfont=dict(size=12),
+        xgap=2, ygap=2,
+        showscale=False,
         hoverinfo="skip",  # hover text comes from the invisible markers below
     ))
 
     # Heatmap cells can't be selected in Plotly, so an invisible square marker sits on
     # every cell: clicking it selects that point, which st.plotly_chart(on_select=...) reports.
-    cells = [(op, s) for op in ops for s in sensors]
+    cells = [(op, s) for s in sensors for op in ops]
     fig.add_trace(go.Scatter(
-        x=[s for _, s in cells],
-        y=[op for op, _ in cells],
+        x=[op for op, _ in cells],
+        y=[s for _, s in cells],
         mode="markers",
-        marker=dict(symbol="square", size=40, color="rgba(0,0,0,0)"),
+        marker=dict(symbol="square", size=32, color="rgba(0,0,0,0)"),
         selected=dict(marker=dict(opacity=0)),
         unselected=dict(marker=dict(opacity=0)),
         customdata=[[disturbances[op], SENSORS[s], scores.at[op, s]] for op, s in cells],
         hovertemplate=(
-            "<b>%{y}</b> · %{customdata[0]}<br><b>%{x}</b> – %{customdata[1]}<br>"
-            "changed %{customdata[2]}× its normal fluctuation<br>"
-            "<i>click to open the chart</i><extra></extra>"
+            "<b>%{x}</b> · %{customdata[0]}<br><b>%{y}</b> – %{customdata[1]}<br>"
+            "changed %{customdata[2]}× its normal fluctuation<extra></extra>"
         ),
         showlegend=False,
     ))
+
+    # outline the selected cell (category axes accept numeric positions: index ± 0.5)
+    if selected is not None and selected[0] in ops and selected[1] in sensors:
+        i, j = ops.index(selected[0]), sensors.index(selected[1])
+        fig.add_shape(type="rect", x0=i - 0.5, x1=i + 0.5, y0=j - 0.5, y1=j + 0.5,
+                      line=dict(color=LINE_COLOR, width=3))
+
     # fixed ranges at the cell edges, otherwise the markers add padding around the heatmap
-    fig.update_xaxes(side="bottom", tickfont=dict(size=13), tickangle=0,
-                     range=[-0.5, len(sensors) - 0.5])
-    fig.update_yaxes(tickfont=dict(size=13),
-                     range=[len(ops) - 0.5, -0.5])  # reversed: first operating point on top
-    fig.update_layout(height=80 + 45 * len(ops), margin=dict(l=10, r=10, t=10, b=10))
+    fig.update_xaxes(side="top", tickfont=dict(size=12), range=[-0.5, len(ops) - 0.5],
+                     fixedrange=True)
+    fig.update_yaxes(
+        tickfont=dict(size=12),
+        range=[len(sensors) - 0.5, -0.5], fixedrange=True,  # reversed: first sensor on top
+    )
+    fig.update_layout(height=50 + 36 * len(sensors), margin=dict(l=5, r=5, t=30, b=5))
     return fig
 
 
@@ -67,65 +80,45 @@ def whole_run_chart(df, sensor, anomalies):
         fig.add_vrect(
             x0=a["start"], x1=a["end"],
             fillcolor=ANOMALY_COLOR, opacity=0.2, line_width=0,
-            annotation_text=f"Anomaly {i + 1}", annotation_position="top left",
+            annotation_text=f"{i + 1}", annotation_position="top left",
         )
-    fig.update_xaxes(tickformat="%H:%M", title="Time of day")
+    fig.update_xaxes(tickformat="%H:%M")
     fig.update_yaxes(title=sensor)
-    fig.update_layout(height=450, margin=dict(l=10, r=10, t=30, b=40), hovermode="x unified")
+    fig.update_layout(height=430, margin=dict(l=10, r=10, t=30, b=30), hovermode="x unified")
     return fig
 
 
 # =============================================================================
 # One anomaly: before -> during -> after, with normal range
 # =============================================================================
-def anomaly_chart(window, sensor, start, end, facts, label=None, compact=False):
-    """window: rows of the run to show. facts: result of analysis.event_facts.
-
-    compact=True gives the small version used on the overview cards
-    (no labels, smaller height).
-    """
+def anomaly_chart(window, sensor, start, end, facts):
+    """window: rows of the run to show. facts: result of analysis.event_facts."""
     fig = go.Figure()
 
     # green band = normal range (mean ± 2 std of the 10 minutes before)
-    fig.add_hrect(
-        y0=facts["low"], y1=facts["high"],
-        fillcolor=NORMAL_COLOR, opacity=0.12, line_width=0,
-        annotation_text=None if compact else "normal range (before)",
-        annotation_position="bottom left",
-    )
-    if not compact:
-        fig.add_hline(y=facts["mean"], line_dash="dash", line_color=NORMAL_COLOR, line_width=1)
+    fig.add_hrect(y0=facts["low"], y1=facts["high"],
+                  fillcolor=NORMAL_COLOR, opacity=0.12, line_width=0)
+    fig.add_hline(y=facts["mean"], line_dash="dash", line_color=NORMAL_COLOR, line_width=1)
 
     # red area = annotated anomaly
-    fig.add_vrect(
-        x0=start, x1=end,
-        fillcolor=ANOMALY_COLOR, opacity=0.15, line_width=0,
-        annotation_text=None if compact else label, annotation_position="top left",
-    )
+    fig.add_vrect(x0=start, x1=end, fillcolor=ANOMALY_COLOR, opacity=0.15, line_width=0)
 
     # sensor reading
     fig.add_trace(go.Scatter(
         x=window["Time"], y=window[sensor], mode="lines", name=sensor,
-        line=dict(color=LINE_COLOR, width=1.3 if compact else 1.5),
+        line=dict(color=LINE_COLOR, width=1.5),
     ))
 
     # red dot = biggest change
     fig.add_trace(go.Scatter(
-        x=[facts["peak_time"]], y=[facts["peak_value"]],
-        mode="markers" if compact else "markers+text",
-        text=[f"{facts['peak_change']:+.3g}"], textposition="bottom center",
-        marker=dict(color=ANOMALY_COLOR, size=8 if compact else 10),
-        name="biggest change",
+        x=[facts["peak_time"]], y=[facts["peak_value"]], mode="markers",
+        marker=dict(color=ANOMALY_COLOR, size=10), name="biggest change",
     ))
 
-    fig.update_xaxes(tickformat="%H:%M", title=None if compact else "Time of day")
-    fig.update_yaxes(title=None if compact else sensor)
-    fig.update_layout(
-        height=210 if compact else 450,
-        margin=dict(l=5, r=5, t=5, b=5) if compact else dict(l=10, r=10, t=30, b=40),
-        showlegend=False,
-        hovermode="x unified",
-    )
+    fig.update_xaxes(tickformat="%H:%M")
+    fig.update_yaxes(title=sensor)
+    fig.update_layout(height=380, margin=dict(l=10, r=10, t=10, b=30),
+                      showlegend=False, hovermode="x unified")
     return fig
 
 
@@ -158,7 +151,7 @@ def comparison_chart(runs, sensor, intervals, highlight=None):
     fig.update_xaxes(title="Minutes since start of run")
     fig.update_yaxes(title=sensor)
     fig.update_layout(
-        height=400, margin=dict(l=10, r=10, t=30, b=40), hovermode="x unified",
+        height=430, margin=dict(l=10, r=10, t=30, b=40), hovermode="x unified",
         legend=dict(orientation="h", y=1.08, x=0),
     )
     return fig

@@ -6,7 +6,7 @@ measured against that normal level and its normal fluctuation (std).
 import pandas as pd
 import streamlit as st
 
-from .config import AFTER, BEFORE, FLUCTUATION_RATIO, OPERATING_POINTS, SENSOR_LIST, SUDDEN_MINUTES
+from .config import AFTER, BEFORE, FLUCTUATION_RATIO, SENSOR_LIST, SUDDEN_MINUTES
 from .data import load_anomalies, load_normal, load_run
 
 
@@ -76,7 +76,7 @@ def event_facts(df, start, end, sensor):
 
 
 def describe(facts):
-    """Short text labels for the facts (shared by the cards and the metrics)."""
+    """Short text labels for the facts."""
     recovered = facts["recovered_at"] is not None and not pd.isna(facts["recovered_at"])
     return {
         "direction": "▲" if facts["peak_change"] > 0 else "▼",
@@ -93,28 +93,53 @@ def describe(facts):
 
 
 # =============================================================================
-# All anomalies of all operating points (used by the overview page)
+# How the key facts are calculated (hover text next to them)
 # =============================================================================
-@st.cache_data
-def all_events(sensors=tuple(SENSOR_LIST)):
-    """One row per anomaly, with the sensor (out of `sensors`) that reacts most and its facts."""
-    rows = []
-    for op in OPERATING_POINTS:
-        df = load_run(op)
-        for nr, a in load_anomalies(op).iterrows():
-            sensor = shift_scores(df, a["start"], a["end"])[list(sensors)].idxmax()
-            rows.append({
-                "op": op,
-                "nr": nr,
-                **a.to_dict(),
-                "sensor": sensor,
-                **event_facts(df, a["start"], a["end"], sensor),
-            })
-    return pd.DataFrame(rows)
+def explain(facts, sensor, start, end):
+    """Hover text per key fact: the method in general, then the numbers for this anomaly."""
+    ref = f"{start - BEFORE:%H:%M}–{start:%H:%M}"  # reference window before the anomaly
+    f = facts
+    n = lambda x: f"{x:.4g}"
+    return {
+        "peak": (
+            f"**Normal level** = average of {sensor} in the {BEFORE.seconds // 60} minutes before "
+            f"the anomaly ({ref}): **{n(f['mean'])}**.\n\n"
+            f"**Biggest change** = the reading during the anomaly that is farthest from that level: "
+            f"{n(f['peak_value'])} at {f['peak_time']:%H:%M:%S}, so "
+            f"{n(f['peak_value'])} − {n(f['mean'])} = **{f['peak_change']:+.3g}**.\n\n"
+            f"**× normal fluctuation** = that change divided by the standard deviation of the "
+            f"same {BEFORE.seconds // 60} minutes ({n(f['std'])}): "
+            f"{abs(f['peak_change']):.3g} ÷ {n(f['std'])} ≈ **{f['peak_ratio']:.0f}×**."
+        ),
+        "time": (
+            f"Time from the **start of the anomaly** ({start:%H:%M:%S}) to the **biggest change** "
+            f"({f['peak_time']:%H:%M:%S}) = **{f['minutes_to_peak']:.1f} min**.\n\n"
+            f"Under {SUDDEN_MINUTES} min counts as **sudden**, otherwise **gradual**."
+        ),
+        "fluctuation": (
+            f"How much {sensor} wiggles **during** the anomaly compared with **before** it: "
+            f"standard deviation during ({start:%H:%M}–{end:%H:%M}) ÷ standard deviation in "
+            f"the {BEFORE.seconds // 60} minutes before ({ref}) = **{f['fluctuation']:.1f}×**.\n\n"
+            f"Above {FLUCTUATION_RATIO}× counts as **stronger than before**."
+        ),
+        "recovery": (
+            f"**Normal range** = normal level ± 2 standard deviations of the "
+            f"{BEFORE.seconds // 60} minutes before: {n(f['low'])} to {n(f['high'])} "
+            f"(the green band in the chart).\n\n"
+            f"After the anomaly ends ({end:%H:%M}), the readings are smoothed with a 1-minute "
+            f"moving average. The first moment that average is inside the normal range counts as "
+            f"**back to normal**. Only the {AFTER.seconds // 60} minutes after the end are checked.\n\n"
+            + (
+                f"Here: **{f['recovered_at']:%H:%M:%S}**, {f['recovery_min']:.0f} min after the end."
+                if describe(f)["recovered"] else
+                "Here: the average did not return to the normal range within that time."
+            )
+        ),
+    }
 
 
 # =============================================================================
-# Compare with normal operation (explore page)
+# Compare with normal operation
 # =============================================================================
 def minutes_since_start(df, time):
     """Convert a time of day into minutes since the start of the anomalous run."""

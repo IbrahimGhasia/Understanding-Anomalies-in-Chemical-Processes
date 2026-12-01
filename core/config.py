@@ -31,21 +31,6 @@ SENSORS = {
 }
 SENSOR_LIST = list(SENSORS)
 
-# Short everyday names for chart axes (column sections from bottom to top: C001, C002, C003)
-SHORT_NAMES = {
-    "FT703": "Product flow",
-    "FT704": "Reflux flow",
-    "FYI702": "Cooling water",
-    "PDI701": "Column pressure diff.",
-    "PDI702": "Buffer pressure diff.",
-    "PY23": "Top pressure",
-    "T703": "Reboiler temp.",
-    "T705": "Column top temp.",
-    "T709": "Column bottom temp.",
-    "T711": "Lower middle temp.",
-    "T712": "Upper middle temp.",
-}
-
 # Sensor where the anomalies are most clearly visible for each operating point
 DEFAULT_SENSOR = {
     "OP10": "T705",

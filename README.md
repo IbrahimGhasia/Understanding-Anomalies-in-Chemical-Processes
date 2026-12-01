@@ -1,6 +1,6 @@
 # Understanding Anomalies in Chemical Processes
 
-**Distillation Anomaly Explorer**: a Streamlit dashboard for the Visualization & AI master project (VIA group, RPTU).
+**Sensor Reaction Map**: a Streamlit dashboard for the Visualization & AI master project (VIA group, RPTU).
 
 **Task 1: how do sensor readings change when an anomaly occurs?**
 The dashboard plots the 11 project sensors of each anomalous batch-distillation run,
@@ -19,16 +19,12 @@ streamlit run app.py
 ## Structure
 
 ```text
-app.py               entry point: page setup + sidebar navigation
+app.py               the one-page dashboard: heatmap (left) + detail of the clicked cell (right)
 core/
   config.py          constants: paths, sensor names, time windows, colours
   data.py            reading CSV measurements and YAML annotations
   analysis.py        calculations: change scores, before/during/after facts
   charts.py          Plotly figures
-  navigation.py      moving between pages (selection in the URL, back button)
-views/
-  overview.py        page 1: key numbers, heatmap, one small chart per anomaly
-  explore.py         page 2: one operating point / sensor / anomaly in detail
 ```
 
 ## Data
