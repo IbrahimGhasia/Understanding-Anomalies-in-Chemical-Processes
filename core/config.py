@@ -7,7 +7,7 @@ import pandas as pd
 # =============================================================================
 # Paths
 # =============================================================================
-DATA_DIR = Path(__file__).resolve().parent.parent / "batch_distillation_dataset"
+DATA_DIR = Path(__file__).resolve().parent.parent / "data" / "batch_distillation_dataset"
 ANOMALOUS_RUN = "test_anormal_experiment_001"  # file stem of the anomalous run in every OP
 
 OPERATING_POINTS = sorted(p.name for p in DATA_DIR.iterdir() if p.is_dir())

@@ -19,15 +19,23 @@ streamlit run app.py
 ## Structure
 
 ```text
-app.py               the one-page dashboard: heatmap (left) + detail of the clicked cell (right)
-core/
-  config.py          constants: paths, sensor names, time windows, colours
-  data.py            reading CSV measurements and YAML annotations
-  analysis.py        calculations: change scores, before/during/after facts
-  charts.py          Plotly figures
+app.py                     Task 1: the one-page dashboard (heatmap left, detail of the clicked cell right)
+core/                      code used by the dashboard
+  config.py                constants: paths, sensor names, time windows, colours
+  data.py                  reading CSV measurements and YAML annotations
+  analysis.py              calculations: change scores, before/during/after facts
+  charts.py                Plotly figures
+model_training/            Task 2: anomaly detection with forecasting models
+  task2_starter.py         shared windowing / scoring / threshold pipeline
+data/
+  batch_distillation_dataset/   the dataset (see its README)
+docs/
+  course_material/         task descriptions and lecture PDFs (not tracked in git)
+  reports/
+    task1/                 Task 1 report (.md, .docx, submitted .pdf) and its figures in images/
 ```
 
 ## Data
 
-`batch_distillation_dataset/`: 6 operating points (OP10, OP17, OP18, OP22, OP29, OP31),
+`data/batch_distillation_dataset/`: 6 operating points (OP10, OP17, OP18, OP22, OP29, OP31),
 each with a normal and an anomalous run (1 Hz) plus annotations. See the dataset README.
