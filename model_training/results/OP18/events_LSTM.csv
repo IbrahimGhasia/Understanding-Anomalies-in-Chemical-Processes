@@ -1,0 +1,4 @@
+event,start,end,segments_in_event,segments_flagged,detected,first_detection,delay_s,first_sensors
+1,11:28:24,11:36:34,16,4,True,11:29:08,44.0,T709
+2,12:05:24,12:12:32,14,2,True,12:07:38,134.0,PY23
+3,12:24:00,12:30:17,13,3,True,12:24:38,38.0,T709

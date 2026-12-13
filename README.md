@@ -16,6 +16,13 @@ pip install -r requirements.txt
 streamlit run app.py
 ```
 
+## Task 2: train and evaluate the forecasters
+
+```bash
+python -m model_training.run_op OP18              # about 1 min (LSTM on CPU)
+python -m model_training.run_op OP18 --sensor T711
+```
+
 ## Structure
 
 ```text
@@ -26,7 +33,13 @@ core/                      code used by the dashboard
   analysis.py              calculations: change scores, before/during/after facts
   charts.py                Plotly figures
 model_training/            Task 2: anomaly detection with forecasting models
-  task2_starter.py         shared windowing / scoring / threshold pipeline
+  task2_starter.py         shared windowing / scoring / threshold pipeline (given)
+  models.py                Ridge regression and LSTM forecasters (+ persistence reference)
+  evaluate.py              ground truth from annotations, precision/recall/F1, event delays
+  plots.py                 detection timeline (sensor + annotation + detections per model)
+  task2_OP18.ipynb         step-by-step notebook with all graphs (OP18)
+  run_op.py                trains both models on one OP and writes results/<OP>/
+  results/<OP>/            MAE, thresholds, detections, metrics.json, timeline plot
 data/
   batch_distillation_dataset/   the dataset (see its README)
 docs/
