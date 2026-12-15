@@ -214,11 +214,36 @@ def alarm_periods(detections):
             for _, g in detections[flagged].groupby(new.cumsum()[flagged])]
 
 
-def detection_chart(run, sensor, events, detections, model):
-    """Top: sensor line, alarms of `model` highlighted on it. Bottom: alarms of every model.
+def first_alarms(detections, events):
+    """{event index: (time of the first alarm inside the event, seconds after its start)}"""
+    alarms = detections.loc[detections["detected"], "time"]
+    first = {}
+    for i, ev in events.iterrows():
+        inside = alarms[alarms.between(ev["start"], ev["end"])]
+        if len(inside):
+            first[i] = (inside.iloc[0], (inside.iloc[0] - ev["start"]).total_seconds())
+    return first
 
-    detections: {model: labelled detections}. Annotated events are shaded red in both panels.
+
+def detection_chart(run, sensor, events, detections, model=None, anomaly=None):
+    """Top: sensor line. Bottom: alarms of every model. Annotated events are shaded red in both.
+
+    detections  {model: labelled detections}
+    model       its alarms are highlighted on the line. None = compare the models: the first
+                alarm of every model is marked and named on the line instead
+    anomaly     index in `events` to zoom in on. None = whole run
     """
+    all_detections = detections
+    readings = run.drop_duplicates("Time").set_index("Time")[sensor]
+    start, end = run["Time"].iloc[0], run["Time"].iloc[-1]
+    if anomaly is not None:
+        a = events.loc[anomaly]
+        margin = min(max((a["end"] - a["start"]) * 0.2, pd.Timedelta(minutes=2)), pd.Timedelta(minutes=8))
+        start, end = max(start, a["start"] - margin), min(end, a["end"] + margin)
+        run = run[run["Time"].between(start, end)]
+        events = events[(events["end"] >= start) & (events["start"] <= end)]
+        detections = {name: det[det["time"].between(start, end)] for name, det in detections.items()}
+
     fig = make_subplots(rows=2, cols=1, shared_xaxes=True, row_heights=[0.8, 0.2],
                         vertical_spacing=0.05)
     fig.add_trace(go.Scatter(x=run["Time"], y=run[sensor], mode="lines", showlegend=False,
@@ -226,20 +251,20 @@ def detection_chart(run, sensor, events, detections, model):
                              hovertemplate="%{x|%H:%M:%S}<br>" + sensor + " %{y:.2f}<extra></extra>"),
                   row=1, col=1)
 
-    readings = run.drop_duplicates("Time").set_index("Time")[sensor]
     periods = {name: alarm_periods(det) for name, det in detections.items()}
     for correct, (label, colour) in ALARMS.items():
         # on the line: the alarm period as a thick stretch, a dot where it starts
-        mine = [p for p in periods[model] if p["correct"] == correct]
+        mine = [p for p in periods.get(model, []) if p["correct"] == correct]
         x, y = [], []
         for p in mine:
-            part = readings.loc[p["start"]:p["end"]]
+            part = readings.loc[max(p["start"], start):p["end"]]
             x += [*part.index, None]
             y += [*part, None]
         fig.add_trace(go.Scatter(x=x, y=y, mode="lines", line=dict(color=colour, width=3.5),
                                  showlegend=False, hoverinfo="skip"), row=1, col=1)
         fig.add_trace(go.Scatter(
-            x=[p["start"] for p in mine], y=[readings.asof(p["start"]) for p in mine],
+            x=[max(p["start"], start) for p in mine],
+            y=[readings.asof(max(p["start"], start)) for p in mine],
             mode="markers", name=label, showlegend=False,
             marker=dict(color=colour, size=5),
             customdata=[[f"{p['start']:%H:%M:%S}", f"{p['end']:%H:%M:%S}", p["sensors"]] for p in mine],
@@ -256,18 +281,29 @@ def detection_chart(run, sensor, events, detections, model):
                 row=2, col=1)
         fig.add_trace(go.Scatter(x=[None], y=[None], mode="markers", name=label,
                                  marker=dict(color=colour, size=9)), row=1, col=1)
-    # the first alarm inside each event, drawn larger
-    det = detections[model]
-    hits = det[det["detected"] & det["in_event"]]
-    first = [(i + 1, ev["start"], inside["time"].iloc[0]) for i, ev in events.iterrows()
-             if len(inside := hits[hits["time"].between(ev["start"], ev["end"])])]
+
+    # the first alarm inside each event, drawn larger; models that detect it at the same time share a marker
+    shown = events if anomaly is None else events.loc[[anomaly]]
+    first = {}  # (event index, time): (seconds after the start, [models])
+    for name in [model] if model else detections:
+        for i, (t, seconds) in first_alarms(all_detections[name], shown).items():
+            first.setdefault((i, t), (seconds, []))[1].append(name)
     fig.add_trace(go.Scatter(
-        x=[t for _, _, t in first], y=[readings.asof(t) for _, _, t in first],
+        x=[t for _, t in first], y=[readings.asof(t) for _, t in first],
         mode="markers", name="First detection",
         marker=dict(color=CORRECT_COLOR, size=13, line=dict(color="white", width=2)),
-        customdata=[[n, (t - start).total_seconds()] for n, start, t in first],
-        hovertemplate="<b>Event %{customdata[0]} detected</b><br>%{x|%H:%M:%S}, "
+        customdata=[[i + 1, seconds, " and ".join(names)] for (i, _), (seconds, names) in first.items()],
+        hovertemplate="<b>%{customdata[2]}: anomaly %{customdata[0]} detected</b><br>%{x|%H:%M:%S}, "
                       "%{customdata[1]:.0f} s after its start<extra></extra>"), row=1, col=1)
+    if model is None:
+        for (_, t), (seconds, names) in first.items():
+            below = names == [list(detections)[-1]]  # the second model's own label goes below the line
+            fig.add_annotation(
+                x=t, y=readings.asof(t), row=1, col=1, arrowhead=0, arrowwidth=1.5, arrowcolor="#8a8f98",
+                ax=0, ay=40 if below else -40, standoff=7,
+                bgcolor="#4a4f59", borderpad=3, font=dict(size=12, color="white"),  # readable on the line
+                text="+".join(n[0] for n in names) if anomaly is None
+                else f"<b>{' + '.join(names)}</b> after {seconds:.0f} s")
     fig.add_trace(go.Scatter(x=[None], y=[None], mode="markers", name="Annotated event",
                              marker=dict(color=EVENT_FILL, size=13, symbol="square")), row=1, col=1)
 
@@ -280,14 +316,17 @@ def detection_chart(run, sensor, events, detections, model):
         near = next((t for t in labels if abs((t - ev["start"]).total_seconds()) < 60), ev["start"])
         labels.setdefault(near, []).append(str(i + 1))
     for t, numbers in labels.items():
-        fig.add_annotation(x=t, y=1, yref="y domain", text=", ".join(numbers), showarrow=False,
+        fig.add_annotation(x=max(t, start), y=1, yref="y domain", text=", ".join(numbers), showarrow=False,
                            xanchor="left", yanchor="bottom", font=dict(size=12), row=1, col=1)
 
     names = list(detections)
-    fig.update_yaxes(title_text=sensor + (" (°C)" if sensor.startswith("T") else ""), row=1, col=1)
+    # y is fixed, so dragging over the chart zooms into a time span
+    fig.update_yaxes(title_text=sensor + (" (°C)" if sensor.startswith("T") else ""), fixedrange=True,
+                     row=1, col=1)
     fig.update_yaxes(categoryorder="array", categoryarray=names[::-1], range=[-0.6, len(names) - 0.4],
                      fixedrange=True, showgrid=False, row=2, col=1)
-    fig.update_xaxes(tickformat="%H:%M", range=[run["Time"].iloc[0], run["Time"].iloc[-1]], showgrid=False)
+    fig.update_xaxes(tickformat="%H:%M:%S" if end - start < pd.Timedelta(minutes=8) else "%H:%M",
+                     range=[start, end], showgrid=False)
     fig.update_layout(height=430, margin=dict(l=10, r=10, t=50, b=25),
                       legend=dict(orientation="h", y=1.08, yanchor="bottom", x=0))
     return fig

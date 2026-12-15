@@ -82,6 +82,31 @@ def detection_metrics(ops, sensor, model, rule):
             "mean_delay_s": float(np.mean(delays)) if delays else None}
 
 
+def first_detection_table(op, sensor, rule):
+    """Seconds from the start of each anomaly to the first alarm of each model (NaN = not detected)."""
+    tables = {m: evaluate.event_table(apply_sensor(load_detections(op, m, rule), sensor), load_events(op))
+              .set_index("event") for m in MODELS}
+    rows = []
+    for event, t in tables[MODELS[0]].iterrows():
+        delay = {m: pd.to_numeric(tables[m].at[event, "delay_s"]) for m in MODELS}
+        rows.append({"Anomaly": event, "Start": t["start"],
+                     **{f"{m} (s)": delay[m] for m in MODELS}, "Earlier": compare_delays(delay)})
+    return pd.DataFrame(rows)
+
+
+def compare_delays(delay):
+    """delay: {model: seconds or None/NaN}. Which model raised its first alarm earlier?"""
+    found = {m: s for m, s in delay.items() if pd.notna(s)}
+    if not found:
+        return "Not detected"
+    if len(found) == 1:
+        return f"Only {next(iter(found))}"
+    if len(set(found.values())) == 1:
+        return "Same time"
+    first = min(found, key=found.get)
+    return f"{first}, by {max(found.values()) - found[first]:.0f} s"
+
+
 def forecast_error(ops, sensors, model):
     """Forecast error on the normal test windows.
 

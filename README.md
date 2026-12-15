@@ -9,7 +9,8 @@ on one page:
 - **Detecting anomalies (Task 2): which events does each forecasting model detect, and when?**
   Clickable heatmap of the F1 score per operating point and sensor. A click opens the sensor
   line with correct and false alarms highlighted, the annotated events, the alarms of Ridge and
-  LSTM on the same time axis, and the metrics for that selection.
+  LSTM on the same time axis, and the metrics for that selection. The chart can zoom in on a single
+  anomaly and show which model detected it first.
 
 ## Run
 

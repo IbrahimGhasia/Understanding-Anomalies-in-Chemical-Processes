@@ -8,7 +8,8 @@ Layout (same idea as the sensor section above)
          One operating point   key facts, sensor line with the alarms highlighted, both models below
          All operating points  key facts, correct and false alarms per operating point (bar chart)
 
-The selection is kept in the URL, e.g. /?det_op=OP18&det_sensor=T709&model=LSTM.
+One operating point can be zoomed to a single anomaly, and both models can be compared on the line.
+The selection is kept in the URL, e.g. /?det_op=OP18&det_sensor=T709&model=LSTM&det_anomaly=2.
 Results come from `python -m model_training.run_op all` (results/<OP>/).
 """
 import streamlit as st
@@ -16,8 +17,9 @@ import streamlit as st
 from core.charts import alarms_per_op_chart, detection_chart, detection_heatmap
 from core.config import DEFAULT_SENSOR, SENSOR_LIST, SENSORS
 from core.data import load_run
-from core.detection import (ALL_OPS, ALL_SENSORS, MODELS, apply_sensor, available_ops, detection_metrics,
-                            forecast_table, load_detections, load_events, model_table, score_table)
+from core.detection import (ALL_OPS, ALL_SENSORS, MODELS, apply_sensor, available_ops, compare_delays,
+                            detection_metrics, first_detection_table, forecast_table, load_detections, load_events,
+                            model_table, score_table)
 from core.layout import CHART_CONFIG
 
 
@@ -46,11 +48,23 @@ def render():
     op = from_url("det_op", [ALL_OPS, *OPS], "OP18" if "OP18" in OPS else OPS[0])
     row = from_url("det_sensor", [ALL_SENSORS, *SENSOR_LIST], ALL_SENSORS)
     model = from_url("model", MODELS, MODELS[0])
+    events = None if op == ALL_OPS else load_events(op)
+    numbers = [] if events is None else [str(i + 1) for i in events.index]
+    anomaly = from_url("det_anomaly", numbers, None)  # None = whole run
 
 
-    def set_url(op, row, model):
+    def set_url(new_op, row, model, anomaly=anomaly):
         # update, so the selection of the sensor section is kept
-        st.query_params.update({"det_op": op, "det_sensor": row, "model": model})
+        st.query_params.update({"det_op": new_op, "det_sensor": row, "model": model})
+        if anomaly and new_op == op:
+            st.query_params["det_anomaly"] = anomaly
+        elif "det_anomaly" in st.query_params:
+            del st.query_params["det_anomaly"]
+
+
+    def on_anomaly_change():
+        choice = ss.w_det_anomaly or anomaly  # clicking the active button keeps it
+        set_url(op, row, model, None if choice == WHOLE else choice)
 
 
     def on_cell_click():
@@ -63,6 +77,7 @@ def render():
         set_url(op, row, ss.w_model or model)
 
 
+    WHOLE = "Whole run"
     ONE, ALL = "One operating point", "All operating points"
     if op != ALL_OPS:
         ss.last_op = op  # where "One operating point" returns to
@@ -118,16 +133,35 @@ def render():
                              label_visibility="collapsed")
         st.subheader(f"{'All operating points' if op == ALL_OPS else op} · {SENSORS.get(sensor, ALL_SENSORS)}")
 
-        m = detection_metrics(ops, sensor, model, rule)
+        if op != ALL_OPS:
+            ss.w_det_anomaly = anomaly or WHOLE
+            st.segmented_control("Zoom", [WHOLE, *numbers], key="w_det_anomaly", on_change=on_anomaly_change,
+                                 format_func=lambda a: a if a == WHOLE else f"Anomaly {a}",
+                                 label_visibility="collapsed")
+
         c1, c2, c3, c4 = st.columns(4)
-        c1.metric("Events found", f"{m['events_detected']} of {m['events']}",
-                  help="Annotated events with at least one alarm inside them.")
-        c2.metric("False alarms", m["FP"], help="Alarmed 30 s segments that end outside every annotated event.")
-        c3.metric("First detection", "—" if m["mean_delay_s"] is None else f"{m['mean_delay_s']:.0f} s",
-                  help="Mean time from the start of an event to its first alarm (found events only).")
-        c4.metric("F1 score", f"{m['F1']:.2f}",
-                  help="Combines precision (how many alarms are correct) and recall (how many event segments "
-                       "are found).")
+        if anomaly:  # how fast did each model detect this one?
+            delay = first_detection_table(op, sensor, rule).set_index("Anomaly").loc[int(anomaly)]
+            delay = {name: delay[f"{name} (s)"] for name in MODELS}
+            for c, name in zip((c1, c2), MODELS):
+                c.metric(f"{name} detects after", "—" if delay[name] != delay[name] else f"{delay[name]:.0f} s",
+                         help="Time from the start of the anomaly to the model's first alarm. The models check "
+                              "every 30 s, so differences come in steps of 30 s.")
+            c3.metric("Earlier", compare_delays(delay).split(",")[0])  # without "by ... s"
+            event = events.loc[int(anomaly) - 1]
+            seconds = (event["end"] - event["start"]).total_seconds()
+            c4.metric("Anomaly lasts", f"{seconds / 60:.0f} min" if seconds >= 60 else f"{seconds:.0f} s")
+        else:
+            m = detection_metrics(ops, sensor, model, rule)
+            c1.metric("Events found", f"{m['events_detected']} of {m['events']}",
+                      help="Annotated events with at least one alarm inside them.")
+            c2.metric("False alarms", m["FP"],
+                      help="Alarmed 30 s segments that end outside every annotated event.")
+            c3.metric("First detection", "—" if m["mean_delay_s"] is None else f"{m['mean_delay_s']:.0f} s",
+                      help="Mean time from the start of an event to its first alarm (found events only).")
+            c4.metric("F1 score", f"{m['F1']:.2f}",
+                      help="Combines precision (how many alarms are correct) and recall (how many event "
+                           "segments are found).")
 
         if op == ALL_OPS:
             st.plotly_chart(alarms_per_op_chart({o: detection_metrics([o], sensor, model, rule) for o in ops}),
@@ -136,11 +170,23 @@ def render():
         else:
             trace = sensor or DEFAULT_SENSOR[op]
             detections = {name: apply_sensor(load_detections(op, name, rule), sensor) for name in MODELS}
-            st.plotly_chart(detection_chart(load_run(op), trace, load_events(op), detections, model),
+            both = st.toggle("Show first detection of both models", key="w_det_both")
+            st.plotly_chart(detection_chart(load_run(op), trace, events, detections, None if both else model,
+                                            int(anomaly) - 1 if anomaly else None),
                             config=CHART_CONFIG)
-            st.caption(f"The line shows {trace}; coloured parts are alarms raised by {model}"
-                       + ("." if sensor else " through any of the 11 sensors.")
-                       + " Below: the alarms of both models on the same time axis.")
+            if both:
+                text = f"The line shows {trace}; circles mark the first alarm of each model in an anomaly" + (
+                    "." if anomaly else " (R = Ridge, L = LSTM, R+L = same time).")
+            else:
+                text = (f"The line shows {trace}; coloured parts are alarms raised by {model}"
+                        + ("." if sensor else " through any of the 11 sensors."))
+            st.caption(text + " Below: the alarms of both models. Drag over the chart to zoom in, "
+                              "double-click to reset.")
+            with st.expander("First detection per anomaly"):
+                st.dataframe(first_detection_table(op, sensor, rule), hide_index=True, column_config={
+                    f"{name} (s)": st.column_config.NumberColumn(
+                        format="%.0f", help="Seconds from the start of the anomaly to the first alarm.")
+                    for name in MODELS})
 
         with st.expander("Compare both models"):
             table = model_table(ops, sensor, rule)

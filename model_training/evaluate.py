@@ -19,7 +19,10 @@ TIME_FORMAT = "%H:%M:%S"
 
 
 def load_events(op_folder, include="transient"):
-    """One row per annotated interval: start, end, category, description."""
+    """One row per annotated interval: start, end, category, description.
+
+    Kept in file order, so anomaly numbers match Task 1 (core/data.py: load_anomalies).
+    """
     path = next((Path(op_folder) / "annotations").glob("test_anormal_experiment_*.yaml"))
     rows = []
     for event in yaml.safe_load(path.read_text())["anomalies"]:
@@ -34,7 +37,7 @@ def load_events(op_folder, include="transient"):
             rows.append({"start": pd.to_datetime(b, format=TIME_FORMAT),
                          "end": pd.to_datetime(e, format=TIME_FORMAT),
                          "category": category, "description": text})
-    events = pd.DataFrame(rows).drop_duplicates(["start", "end"]).sort_values("start")
+    events = pd.DataFrame(rows).drop_duplicates(["start", "end"])
     return events.reset_index(drop=True)
 
 
