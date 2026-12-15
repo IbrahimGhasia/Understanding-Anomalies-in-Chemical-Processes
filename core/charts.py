@@ -1,9 +1,11 @@
 """Plotly figures used on the pages."""
+import pandas as pd
 import plotly.graph_objects as go
+from plotly.subplots import make_subplots
 
 from .config import (
-    ANOMALY_COLOR, HEATMAP_MAX, LINE_COLOR, NORMAL_COLOR, NORMAL_RUN_COLOR,
-    SENSORS,
+    ANOMALY_COLOR, CORRECT_COLOR, EVENT_FILL, FALSE_COLOR, HEATMAP_MAX, LINE_COLOR,
+    NORMAL_COLOR, NORMAL_RUN_COLOR, SENSORS,
 )
 
 
@@ -154,4 +156,159 @@ def comparison_chart(runs, sensor, intervals, highlight=None):
         height=430, margin=dict(l=10, r=10, t=30, b=40), hovermode="x unified",
         legend=dict(orientation="h", y=1.08, x=0),
     )
+    return fig
+
+
+# =============================================================================
+# Task 2, overview: how well does a model detect the events (F1), per OP and sensor
+# =============================================================================
+def detection_heatmap(scores, selected, dark=False):
+    """scores: rows = "All sensors" + sensors, columns = "All OPs" + operating points; each
+    cell a dict with F1, events, events_detected, FP. selected: (column, row) to outline."""
+    rows, cols = list(scores.index), list(scores.columns)
+    f1 = scores.map(lambda m: m["F1"])
+    scale = [[0, "#1b222c"], [1, "#3987e5"]] if dark else [[0, "#f0f4fa"], [1, "#6aa5ec"]]
+
+    fig = go.Figure(go.Heatmap(
+        x=cols, y=rows, z=f1.values, zmin=0, zmax=0.8, colorscale=scale,
+        text=f1.map(lambda v: f"{v:.2f}" if v else "0").values, texttemplate="%{text}",
+        textfont=dict(size=12), xgap=2, ygap=2, showscale=False, hoverinfo="skip",
+    ))
+    # invisible markers make the cells clickable (see heatmap_chart)
+    cells = [(c, r) for r in rows for c in cols]
+    fig.add_trace(go.Scatter(
+        x=[c for c, _ in cells], y=[r for _, r in cells], mode="markers", showlegend=False,
+        marker=dict(symbol="square", size=32, color="rgba(0,0,0,0)"),
+        selected=dict(marker=dict(opacity=0)), unselected=dict(marker=dict(opacity=0)),
+        customdata=[[m["F1"], m["events_detected"], m["events"], m["FP"]]
+                    for m in (scores.at[r, c] for c, r in cells)],
+        hovertemplate="<b>%{x} · %{y}</b><br>F1 score %{customdata[0]:.2f}<br>"
+                      "%{customdata[1]} of %{customdata[2]} events found<br>"
+                      "%{customdata[3]} false alarms<extra></extra>",
+    ))
+    i, j = cols.index(selected[0]), rows.index(selected[1])
+    fig.add_shape(type="rect", x0=i - 0.5, x1=i + 0.5, y0=j - 0.5, y1=j + 0.5,
+                  line=dict(color=FALSE_COLOR, width=3))
+    fig.update_xaxes(side="top", tickfont=dict(size=12), range=[-0.5, len(cols) - 0.5],
+                     fixedrange=True, showgrid=False)
+    fig.update_yaxes(tickfont=dict(size=12), range=[len(rows) - 0.5, -0.5], fixedrange=True,
+                     showgrid=False)
+    fig.update_layout(height=50 + 36 * len(rows), margin=dict(l=5, r=5, t=30, b=5))
+    return fig
+
+
+# =============================================================================
+# Task 2, detail of one operating point: sensor line with the alarms highlighted
+# =============================================================================
+ALARMS = {True: ("Correct alarm", CORRECT_COLOR), False: ("False alarm", FALSE_COLOR)}
+
+
+def alarm_periods(detections):
+    """Merge neighbouring flagged 30 s segments into periods: start, end, correct, sensors."""
+    flagged = detections["detected"]
+    new = (flagged != flagged.shift()) | (detections["in_event"] != detections["in_event"].shift())
+    flag_cols = [c for c in detections if c.endswith("_flag")]
+    return [{"start": g["time"].iloc[0] - pd.Timedelta(seconds=29), "end": g["time"].iloc[-1],
+             "correct": bool(g["in_event"].iloc[0]),
+             "sensors": ", ".join(c[:-5] for c in flag_cols if g[c].any())}
+            for _, g in detections[flagged].groupby(new.cumsum()[flagged])]
+
+
+def detection_chart(run, sensor, events, detections, model):
+    """Top: sensor line, alarms of `model` highlighted on it. Bottom: alarms of every model.
+
+    detections: {model: labelled detections}. Annotated events are shaded red in both panels.
+    """
+    fig = make_subplots(rows=2, cols=1, shared_xaxes=True, row_heights=[0.8, 0.2],
+                        vertical_spacing=0.05)
+    fig.add_trace(go.Scatter(x=run["Time"], y=run[sensor], mode="lines", showlegend=False,
+                             line=dict(color="#8a8f98", width=1.3),
+                             hovertemplate="%{x|%H:%M:%S}<br>" + sensor + " %{y:.2f}<extra></extra>"),
+                  row=1, col=1)
+
+    readings = run.drop_duplicates("Time").set_index("Time")[sensor]
+    periods = {name: alarm_periods(det) for name, det in detections.items()}
+    for correct, (label, colour) in ALARMS.items():
+        # on the line: the alarm period as a thick stretch, a dot where it starts
+        mine = [p for p in periods[model] if p["correct"] == correct]
+        x, y = [], []
+        for p in mine:
+            part = readings.loc[p["start"]:p["end"]]
+            x += [*part.index, None]
+            y += [*part, None]
+        fig.add_trace(go.Scatter(x=x, y=y, mode="lines", line=dict(color=colour, width=3.5),
+                                 showlegend=False, hoverinfo="skip"), row=1, col=1)
+        fig.add_trace(go.Scatter(
+            x=[p["start"] for p in mine], y=[readings.asof(p["start"]) for p in mine],
+            mode="markers", name=label, showlegend=False,
+            marker=dict(color=colour, size=5),
+            customdata=[[f"{p['start']:%H:%M:%S}", f"{p['end']:%H:%M:%S}", p["sensors"]] for p in mine],
+            hovertemplate="<b>" + label + "</b><br>%{customdata[0]}–%{customdata[1]}<br>"
+                          "raised by %{customdata[2]}<extra></extra>"), row=1, col=1)
+        # below: one lane per model
+        for name in detections:
+            lane = [p for p in periods[name] if p["correct"] == correct]
+            fig.add_trace(go.Scatter(
+                x=[t for p in lane for t in (p["start"], p["end"], None)],
+                y=[v for _ in lane for v in (name, name, None)],
+                mode="lines", line=dict(color=colour, width=14), showlegend=False,
+                hovertemplate=f"{name}: {label.lower()}<br>%{{x|%H:%M:%S}}<extra></extra>"),
+                row=2, col=1)
+        fig.add_trace(go.Scatter(x=[None], y=[None], mode="markers", name=label,
+                                 marker=dict(color=colour, size=9)), row=1, col=1)
+    # the first alarm inside each event, drawn larger
+    det = detections[model]
+    hits = det[det["detected"] & det["in_event"]]
+    first = [(i + 1, ev["start"], inside["time"].iloc[0]) for i, ev in events.iterrows()
+             if len(inside := hits[hits["time"].between(ev["start"], ev["end"])])]
+    fig.add_trace(go.Scatter(
+        x=[t for _, _, t in first], y=[readings.asof(t) for _, _, t in first],
+        mode="markers", name="First detection",
+        marker=dict(color=CORRECT_COLOR, size=13, line=dict(color="white", width=2)),
+        customdata=[[n, (t - start).total_seconds()] for n, start, t in first],
+        hovertemplate="<b>Event %{customdata[0]} detected</b><br>%{x|%H:%M:%S}, "
+                      "%{customdata[1]:.0f} s after its start<extra></extra>"), row=1, col=1)
+    fig.add_trace(go.Scatter(x=[None], y=[None], mode="markers", name="Annotated event",
+                             marker=dict(color=EVENT_FILL, size=13, symbol="square")), row=1, col=1)
+
+    # events that start together (OP29) share one label
+    labels = {}
+    for i, ev in events.iterrows():
+        for r in (1, 2):
+            fig.add_vrect(x0=ev["start"], x1=ev["end"], fillcolor=EVENT_FILL, line_width=0,
+                          layer="below", row=r, col=1, exclude_empty_subplots=False)
+        near = next((t for t in labels if abs((t - ev["start"]).total_seconds()) < 60), ev["start"])
+        labels.setdefault(near, []).append(str(i + 1))
+    for t, numbers in labels.items():
+        fig.add_annotation(x=t, y=1, yref="y domain", text=", ".join(numbers), showarrow=False,
+                           xanchor="left", yanchor="bottom", font=dict(size=12), row=1, col=1)
+
+    names = list(detections)
+    fig.update_yaxes(title_text=sensor + (" (°C)" if sensor.startswith("T") else ""), row=1, col=1)
+    fig.update_yaxes(categoryorder="array", categoryarray=names[::-1], range=[-0.6, len(names) - 0.4],
+                     fixedrange=True, showgrid=False, row=2, col=1)
+    fig.update_xaxes(tickformat="%H:%M", range=[run["Time"].iloc[0], run["Time"].iloc[-1]], showgrid=False)
+    fig.update_layout(height=430, margin=dict(l=10, r=10, t=50, b=25),
+                      legend=dict(orientation="h", y=1.08, yanchor="bottom", x=0))
+    return fig
+
+
+# =============================================================================
+# Task 2, detail of all operating points: correct and false alarms per OP
+# =============================================================================
+def alarms_per_op_chart(metrics):
+    """metrics: {op: result of detection.detection_metrics}."""
+    ops = list(metrics)
+    fig = go.Figure()
+    for key, correct in (("TP", True), ("FP", False)):
+        label, colour = ALARMS[correct]
+        values = [metrics[op][key] for op in ops]
+        fig.add_trace(go.Bar(y=ops, x=values, name=label + "s", orientation="h", width=0.55,
+                             marker=dict(color=colour), text=values, textposition="outside",
+                             cliponaxis=False, hovertemplate="%{y}: %{x} " + label.lower() + "s<extra></extra>"))
+    fig.update_traces(width=0.36)
+    fig.update_yaxes(autorange="reversed", fixedrange=True)
+    fig.update_xaxes(title_text="Number of alarmed 30 s segments", fixedrange=True)
+    fig.update_layout(height=430, barmode="group", margin=dict(l=10, r=30, t=50, b=40),
+                      legend=dict(orientation="h", y=1.02, yanchor="bottom", x=0, traceorder="normal"))
     return fig

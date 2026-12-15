@@ -1,0 +1,32 @@
+{
+  "Ridge": {
+    "TP": 33,
+    "FP": 35,
+    "FN": 4,
+    "TN": 218,
+    "precision": 0.4852941176470588,
+    "recall": 0.8918918918918919,
+    "F1": 0.6285714285714286,
+    "accuracy": 0.8655172413793103,
+    "accuracy_always_normal": 0.8724137931034482,
+    "events": 3,
+    "events_detected": 3,
+    "event_recall": 1.0,
+    "mean_delay_s": 46.333333333333336
+  },
+  "LSTM": {
+    "TP": 24,
+    "FP": 47,
+    "FN": 13,
+    "TN": 206,
+    "precision": 0.3380281690140845,
+    "recall": 0.6486486486486487,
+    "F1": 0.4444444444444444,
+    "accuracy": 0.7931034482758621,
+    "accuracy_always_normal": 0.8724137931034482,
+    "events": 3,
+    "events_detected": 3,
+    "event_recall": 1.0,
+    "mean_delay_s": 26.333333333333332
+  }
+}

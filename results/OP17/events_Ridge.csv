@@ -1,0 +1,5 @@
+event,start,end,segments_in_event,segments_flagged,detected,first_detection,delay_s,first_sensors
+1,10:38:33,10:48:40,20,19,True,10:38:41,8.0,"FYI702, T711, T712"
+2,10:58:01,11:11:58,28,28,True,10:58:11,10.0,"FT704, PDI701, PY23, T705, T711, T712"
+3,11:46:30,11:58:13,24,24,True,11:46:41,11.0,"T711, T712"
+4,12:26:44,12:39:52,26,26,True,12:27:11,27.0,"FT704, PY23, T711, T712"

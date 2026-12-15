@@ -2,12 +2,15 @@
 
     python -m model_training.run_op OP18            # from the project root
     python -m model_training.run_op OP18 --sensor T711
+    python -m model_training.run_op all             # all six operating points (~5 min)
 
-Writes to model_training/results/<OP>/:
+Writes to results/<OP>/:
     mae.csv                 forecast MAE per sensor (original units), per model
+    rmse.csv                forecast RMSE per sensor (original units), per model
     thresholds.csv          99.9th-percentile cutoff per sensor, per model
     detections_<model>.csv  one row per scored segment of the anomalous run
     events_<model>.csv      per annotated event: detected?, delay, first sensors
+    thresholds_adjusted.csv, metrics_adjusted.json   see thresholds.py (needs all OPs)
     metrics.json            hyperparameters + segment/event metrics per model
     forecasts.npz           scaled forecasts (normal test + anomalous test) per model
     timeline_<sensor>.html  sensor trace + annotation + detections of both models
@@ -24,12 +27,17 @@ import torch
 from . import evaluate
 from .models import LSTMForecaster, Persistence, RidgeForecaster
 from .plots import load_run_with_time, timeline_figure
+from .thresholds import write_adjusted
 from .task2_starter import (SENSORS, fit_thresholds, forecast_mae, make_detections,
                             prepare_operating_point, score_forecasts)
 
+# sensor where the anomalies of each OP are most visible (same as the dashboard's core/config.py)
+DEFAULT_SENSOR = {"OP10": "T705", "OP17": "T709", "OP18": "T711",
+                  "OP22": "T709", "OP29": "T711", "OP31": "FYI702"}
+
 ROOT = Path(__file__).resolve().parent.parent
 DATA_DIR = ROOT / "data" / "batch_distillation_dataset"
-RESULTS_DIR = Path(__file__).resolve().parent / "results"
+RESULTS_DIR = ROOT / "results"
 
 
 def run(op, sensor):
@@ -43,8 +51,9 @@ def run(op, sensor):
 
     events = {k: evaluate.load_events(op_folder, include=k) for k in ("transient", "all")}
 
-    mae, thresholds, metrics, forecasts, labelled = {}, {}, {}, {}, {}
-    for model in (Persistence(), RidgeForecaster(), LSTMForecaster()):
+    mae, rmse, thresholds, metrics, forecasts, labelled = {}, {}, {}, {}, {}, {}
+    observed = data.scaler.inverse_transform(data.normal_test.y)
+    for model in (Persistence(), RidgeForecaster(relative_inputs=True), LSTMForecaster()):
         t0 = time.time()
         model.fit(data.train.X, data.train.y)
         fit_s = time.time() - t0
@@ -52,6 +61,8 @@ def run(op, sensor):
         normal_fc = model.predict(data.normal_test.X)
         normal_scores = score_forecasts(data.normal_test, normal_fc, data.scaler)
         mae[model.name] = forecast_mae(normal_scores)
+        squared = (observed - data.scaler.inverse_transform(normal_fc)) ** 2
+        rmse[model.name] = pd.Series(np.sqrt(squared.mean(axis=(0, 1))), index=SENSORS)
         if isinstance(model, Persistence):   # reference for the MAE table only
             continue
 
@@ -81,6 +92,9 @@ def run(op, sensor):
     mae_table = pd.DataFrame(mae)
     mae_table.index.name = "sensor"
     mae_table.to_csv(out / "mae.csv")
+    rmse_table = pd.DataFrame(rmse)
+    rmse_table.index.name = "sensor"
+    rmse_table.to_csv(out / "rmse.csv")
     thr_table = pd.DataFrame(thresholds)
     thr_table.index.name = "sensor"
     thr_table.to_csv(out / "thresholds.csv")
@@ -118,7 +132,11 @@ def report(op, mae_table, thr_table, metrics, labelled, events):
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument("op", nargs="?", default="OP18")
-    parser.add_argument("--sensor", default="T709", choices=SENSORS)
+    parser.add_argument("ops", nargs="*", default=["OP18"], help="operating points, or 'all'")
+    parser.add_argument("--sensor", choices=SENSORS,
+                        help="sensor of the timeline plot (default: most reactive sensor of the OP)")
     args = parser.parse_args()
-    run(args.op, args.sensor)
+    ops = sorted(p.name for p in DATA_DIR.iterdir() if p.is_dir()) if args.ops == ["all"] else args.ops
+    for op in ops:
+        run(op, args.sensor or DEFAULT_SENSOR.get(op, "T709"))
+    write_adjusted(RESULTS_DIR, DATA_DIR)

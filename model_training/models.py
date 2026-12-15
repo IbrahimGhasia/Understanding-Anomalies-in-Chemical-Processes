@@ -37,7 +37,7 @@ def _last_value(X):
 class Persistence:
     """Reference only: forecast that every sensor keeps its last value."""
 
-    name = ""
+    name = "Persistence"
 
     def fit(self, X, y):
         return self
@@ -59,20 +59,27 @@ class RidgeForecaster:
     Feeding all 1,980 raw readings made the model fit second-to-second noise
     (292 training windows only); alpha then went to the top of the grid and the
     model collapsed to persistence. Block means keep the trend, drop the noise.
+
+    relative_inputs=True leaves out the last readings (absolute levels), like the LSTM.
+    The anomalous day often runs at other levels than the normal day (OP22: T709 is 40
+    standard deviations higher); with levels as input Ridge then extrapolates and its
+    forecast is wrong for the whole run.
     """
 
     name = "Ridge"
 
-    def __init__(self, alphas=(0.1, 1, 10, 100, 1_000, 10_000, 100_000), block=10):
+    def __init__(self, alphas=(0.1, 1, 10, 100, 1_000, 10_000, 100_000), block=10, relative_inputs=False):
         self.alphas = alphas
         self.block = block
+        self.relative_inputs = relative_inputs
         self.alpha = None
         self.validation = {}  # alpha -> validation MAE (scaled units)
 
     def _features(self, X):
         last = X[:, -1, :]
         blocks = X.reshape(len(X), X.shape[1] // self.block, self.block, X.shape[2]).mean(axis=2)
-        return np.concatenate([last, (blocks - last[:, None, :]).reshape(len(X), -1)], axis=1)
+        changes = (blocks - last[:, None, :]).reshape(len(X), -1)
+        return changes if self.relative_inputs else np.concatenate([last, changes], axis=1)
 
     @staticmethod
     def _targets(X, y):
@@ -95,7 +102,8 @@ class RidgeForecaster:
 
     def hyperparameters(self):
         return {"alpha": self.alpha, "block_seconds": self.block,
-                "n_features": 11 + (180 // self.block) * 11, "alpha_grid": list(self.alphas),
+                "relative_inputs": self.relative_inputs,
+                "n_features": self.model.n_features_in_, "alpha_grid": list(self.alphas),
                 "validation_mae_per_alpha": self.validation}
 
 

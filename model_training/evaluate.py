@@ -67,17 +67,22 @@ def segment_metrics(labelled):
 
 
 def event_table(labelled, events):
-    """Per event: was it detected, how fast, and which sensors fired first."""
+    """Per event: was it detected, how fast, and which sensors fired first.
+
+    Events can overlap (OP29: event 2 lies inside event 1), so a segment counts for
+    every event that contains its final reading.
+    """
     sensors = [c[:-5] for c in labelled.columns if c.endswith("_flag")]
     rows = []
     for i, ev in events.iterrows():
-        hits = labelled[(labelled["event_index"] == i) & labelled["detected"]]
+        inside = labelled["time"].between(ev["start"], ev["end"])
+        hits = labelled[inside & labelled["detected"]]
         first = hits.iloc[0] if len(hits) else None
         rows.append({
             "event": i + 1,
             "start": ev["start"].strftime(TIME_FORMAT),
             "end": ev["end"].strftime(TIME_FORMAT),
-            "segments_in_event": int((labelled["event_index"] == i).sum()),
+            "segments_in_event": int(inside.sum()),
             "segments_flagged": len(hits),
             "detected": first is not None,
             "first_detection": first["time"].strftime(TIME_FORMAT) if first is not None else None,

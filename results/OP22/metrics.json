@@ -1,0 +1,105 @@
+{
+  "Ridge": {
+    "fit_seconds": 0.0,
+    "hyperparameters": {
+      "alpha": 100,
+      "block_seconds": 10,
+      "relative_inputs": true,
+      "n_features": 198,
+      "alpha_grid": [
+        0.1,
+        1,
+        10,
+        100,
+        1000,
+        10000,
+        100000
+      ],
+      "validation_mae_per_alpha": {
+        "0.1": 1.108959674835205,
+        "1": 0.9463533163070679,
+        "10": 0.7212191224098206,
+        "100": 0.6215859651565552,
+        "1000": 0.6269102692604065,
+        "10000": 0.7253825664520264,
+        "100000": 0.7814890146255493
+      }
+    },
+    "transient_events": {
+      "TP": 33,
+      "FP": 161,
+      "FN": 4,
+      "TN": 92,
+      "precision": 0.17010309278350516,
+      "recall": 0.8918918918918919,
+      "F1": 0.2857142857142857,
+      "accuracy": 0.43103448275862066,
+      "accuracy_always_normal": 0.8724137931034482,
+      "events": 3,
+      "events_detected": 3,
+      "event_recall": 1.0,
+      "mean_delay_s": 46.333333333333336
+    },
+    "all_annotations": {
+      "TP": 194,
+      "FP": 0,
+      "FN": 96,
+      "TN": 0,
+      "precision": 1.0,
+      "recall": 0.6689655172413793,
+      "F1": 0.8016528925619835,
+      "accuracy": 0.6689655172413793,
+      "accuracy_always_normal": 0.0,
+      "events": 4,
+      "events_detected": 4,
+      "event_recall": 1.0,
+      "mean_delay_s": 87.0
+    }
+  },
+  "LSTM": {
+    "fit_seconds": 22.1,
+    "hyperparameters": {
+      "hidden": 64,
+      "layers": 1,
+      "dropout": 0.2,
+      "learning_rate": 0.001,
+      "weight_decay": 0.0001,
+      "batch_size": 32,
+      "max_epochs": 300,
+      "patience": 25,
+      "relative_inputs": true,
+      "epochs_after_early_stopping": 83,
+      "best_validation_mae": 0.6323146820068359
+    },
+    "transient_events": {
+      "TP": 35,
+      "FP": 178,
+      "FN": 2,
+      "TN": 75,
+      "precision": 0.1643192488262911,
+      "recall": 0.9459459459459459,
+      "F1": 0.28,
+      "accuracy": 0.3793103448275862,
+      "accuracy_always_normal": 0.8724137931034482,
+      "events": 3,
+      "events_detected": 3,
+      "event_recall": 1.0,
+      "mean_delay_s": 26.333333333333332
+    },
+    "all_annotations": {
+      "TP": 213,
+      "FP": 0,
+      "FN": 77,
+      "TN": 0,
+      "precision": 1.0,
+      "recall": 0.7344827586206897,
+      "F1": 0.8469184890656064,
+      "accuracy": 0.7344827586206897,
+      "accuracy_always_normal": 0.0,
+      "events": 4,
+      "events_detected": 4,
+      "event_recall": 1.0,
+      "mean_delay_s": 72.0
+    }
+  }
+}

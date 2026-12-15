@@ -7,7 +7,9 @@ import pandas as pd
 # =============================================================================
 # Paths
 # =============================================================================
-DATA_DIR = Path(__file__).resolve().parent.parent / "data" / "batch_distillation_dataset"
+ROOT = Path(__file__).resolve().parent.parent
+DATA_DIR = ROOT / "data" / "batch_distillation_dataset"
+RESULTS_DIR = ROOT / "results"  # written by model_training/run_op.py
 ANOMALOUS_RUN = "test_anormal_experiment_001"  # file stem of the anomalous run in every OP
 
 OPERATING_POINTS = sorted(p.name for p in DATA_DIR.iterdir() if p.is_dir())
@@ -67,3 +69,8 @@ NORMAL_COLOR = "green"   # normal range before the anomaly
 
 # normal run in the "compare with normal operation" chart
 NORMAL_RUN_COLOR = "#9E9E9E"  # grey
+
+# Task 2 detection view (blue/orange stay distinguishable for colour-blind readers)
+CORRECT_COLOR = "#2a78d6"  # alarm inside an annotated event
+FALSE_COLOR = "#eb6834"    # alarm outside every annotated event
+EVENT_FILL = "rgba(214, 39, 40, 0.15)"  # annotated event, shaded behind the charts
