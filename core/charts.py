@@ -5,7 +5,7 @@ from plotly.subplots import make_subplots
 
 from .config import (
     ANOMALY_COLOR, CORRECT_COLOR, EVENT_FILL, FALSE_COLOR, HEATMAP_MAX, LINE_COLOR,
-    NORMAL_COLOR, NORMAL_RUN_COLOR, SENSORS,
+    MODEL_COLORS, NORMAL_COLOR, NORMAL_RUN_COLOR, SENSORS,
 )
 
 
@@ -350,4 +350,40 @@ def alarms_per_op_chart(metrics):
     fig.update_xaxes(title_text="Number of alarmed 30 s segments", fixedrange=True)
     fig.update_layout(height=430, barmode="group", margin=dict(l=10, r=30, t=50, b=40),
                       legend=dict(orientation="h", y=1.02, yanchor="bottom", x=0, traceorder="normal"))
+    return fig
+
+
+# =============================================================================
+# Task 2: forecast quality compared with "the sensor keeps its last value"
+# =============================================================================
+def forecast_quality_chart(ratios, highlight=None):
+    """ratios: rows = sensors (or operating points), columns = models (see detection.relative_mae).
+    One dot per model; left of the line at 1 = better than assuming that nothing changes.
+    highlight: row label to print in bold (the selected operating point)."""
+    rows = list(ratios.index)
+    fig = go.Figure()
+    for r in rows:  # thin line between the two models, so each row reads as one comparison
+        fig.add_trace(go.Scatter(x=list(ratios.loc[r]), y=[r] * ratios.shape[1], mode="lines",
+                                 line=dict(color="rgba(138, 143, 152, 0.5)", width=2),
+                                 showlegend=False, hoverinfo="skip"))
+    # the second marker is smaller, so the first stays visible when both models are equal
+    for model, symbol, size in zip(ratios.columns, ("circle", "diamond"), (14, 9)):
+        fig.add_trace(go.Scatter(
+            x=ratios[model], y=rows, mode="markers", name=model,
+            marker=dict(color=MODEL_COLORS[model], size=size, symbol=symbol),
+            customdata=[f"{abs(1 - v):.0%} {'smaller' if v < 1 else 'larger'}" for v in ratios[model]],
+            hovertemplate="<b>%{y} · " + model + "</b><br>error %{customdata} than<br>"
+                          "'nothing changes'<extra></extra>"))
+    fig.add_vline(x=1, line=dict(color="#8a8f98", width=1.5, dash="dash"))
+    for anchor, text in (("right", "← better "), ("left", " worse →")):
+        fig.add_annotation(x=1, y=1, yref="paper", text=text, showarrow=False, xanchor=anchor,
+                           yanchor="bottom", font=dict(size=12))
+    fig.update_yaxes(autorange="reversed", type="category", fixedrange=True, tickvals=rows,
+                     ticktext=[f"<b>{r}</b>" if r == highlight else r for r in rows])
+    # same range for every selection, so the charts stay comparable
+    values = ratios.to_numpy()
+    fig.update_xaxes(title_text="Forecast error relative to 'nothing changes' (= 1)", fixedrange=True,
+                     range=[min(0.55, values.min() - 0.05), max(1.45, values.max() + 0.05)])
+    fig.update_layout(height=85 + 26 * len(rows), margin=dict(l=10, r=10, t=30, b=40),
+                      legend=dict(orientation="h", y=1, yanchor="bottom", x=0, traceorder="normal"))
     return fig

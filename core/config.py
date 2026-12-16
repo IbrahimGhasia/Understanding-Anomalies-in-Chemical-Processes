@@ -73,4 +73,6 @@ NORMAL_RUN_COLOR = "#9E9E9E"  # grey
 # Task 2 detection view (blue/orange stay distinguishable for colour-blind readers)
 CORRECT_COLOR = "#2a78d6"  # alarm inside an annotated event
 FALSE_COLOR = "#eb6834"    # alarm outside every annotated event
+# the two models (not blue/orange: those mean correct/false alarm)
+MODEL_COLORS = {"Ridge": "#199e70", "LSTM": "#9085e9"}
 EVENT_FILL = "rgba(214, 39, 40, 0.15)"  # annotated event, shaded behind the charts

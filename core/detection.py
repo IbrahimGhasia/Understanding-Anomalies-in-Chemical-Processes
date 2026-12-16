@@ -83,14 +83,19 @@ def detection_metrics(ops, sensor, model, rule):
 
 
 def first_detection_table(op, sensor, rule):
-    """Seconds from the start of each anomaly to the first alarm of each model (NaN = not detected)."""
+    """Seconds from the start of each anomaly to the first alarm of each model (NaN = not detected).
+    With "all sensors" also which sensor(s) raised that first alarm."""
     tables = {m: evaluate.event_table(apply_sensor(load_detections(op, m, rule), sensor), load_events(op))
               .set_index("event") for m in MODELS}
     rows = []
     for event, t in tables[MODELS[0]].iterrows():
         delay = {m: pd.to_numeric(tables[m].at[event, "delay_s"]) for m in MODELS}
-        rows.append({"Anomaly": event, "Start": t["start"],
-                     **{f"{m} (s)": delay[m] for m in MODELS}, "Earlier": compare_delays(delay)})
+        row = {"Anomaly": event, "Start": t["start"]}
+        for m in MODELS:
+            row[f"{m} (s)"] = delay[m]
+            if sensor is None:
+                row[f"{m} raised by"] = tables[m].at[event, "first_sensors"] or "—"
+        rows.append({**row, "Earlier": compare_delays(delay)})
     return pd.DataFrame(rows)
 
 
@@ -120,6 +125,17 @@ def forecast_error(ops, sensors, model):
     ratios = [load_table(op, "mae").loc[sensors, model] / load_table(op, "mae").loc[sensors, REFERENCE]
               for op in ops]
     return "MAE vs. persistence", float(pd.concat(ratios).mean())
+
+
+def relative_mae(ops, sensors):
+    """MAE of each model / MAE of the persistence forecast, averaged over the selected OPs.
+    Rows = sensors, or operating points when one sensor is shown for several OPs."""
+    ratios = {}
+    for op in ops:
+        mae = load_table(op, "mae").loc[sensors]
+        ratios[op] = mae[list(MODELS)].div(mae[REFERENCE], axis=0)
+    level = 0 if len(sensors) == 1 else 1
+    return pd.concat(ratios).groupby(level=level, sort=False).mean()
 
 
 def forecast_table(ops, sensors, rule):

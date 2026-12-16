@@ -4,6 +4,8 @@ Task 2: Which events does each forecasting model detect, and when?
 
 Layout (same idea as the sensor section above)
   left   heatmap: how well the chosen model detects the events, per operating point and sensor
+         below: how well both models forecast normal data (all sensors of the selected operating
+         point, or one sensor at all operating points when a sensor is selected)
   right  two views, switched at the top:
          One operating point   key facts, sensor line with the alarms highlighted, both models below
          All operating points  key facts, correct and false alarms per operating point (bar chart)
@@ -14,12 +16,12 @@ Results come from `python -m model_training.run_op all` (results/<OP>/).
 """
 import streamlit as st
 
-from core.charts import alarms_per_op_chart, detection_chart, detection_heatmap
+from core.charts import alarms_per_op_chart, detection_chart, detection_heatmap, forecast_quality_chart
 from core.config import DEFAULT_SENSOR, SENSOR_LIST, SENSORS
 from core.data import load_run
 from core.detection import (ALL_OPS, ALL_SENSORS, MODELS, apply_sensor, available_ops, compare_delays,
                             detection_metrics, first_detection_table, forecast_table, load_detections, load_events,
-                            model_table, score_table)
+                            model_table, relative_mae, score_table)
 from core.layout import CHART_CONFIG
 
 
@@ -120,6 +122,19 @@ def render():
         st.caption("F1 score: 1 = every event segment found without false alarms, 0 = no correct alarm. "
                    "Click a cell to see the details.")
 
+        st.subheader("How well is normal operation forecast?")
+        if row == ALL_SENSORS:  # the sensors of the selected operating point(s)
+            quality, highlight = relative_mae(OPS if op == ALL_OPS else [op], SENSOR_LIST), None
+            shown = "All sensors, mean over all operating points" if op == ALL_OPS else f"All sensors at {op}"
+            hint = "Click a sensor in the heatmap to compare the operating points."
+        else:  # the selected sensor at every operating point
+            quality, highlight = relative_mae(OPS, [row]), op
+            shown = f"{row} at every operating point"
+            hint = f"Click a cell in the row '{ALL_SENSORS}' to compare the sensors."
+        st.caption(f"**{shown}.** Left of the dashed line = smaller error than assuming that nothing changes.")
+        st.plotly_chart(forecast_quality_chart(quality, highlight), key="forecast_quality", config=CHART_CONFIG)
+        st.caption(hint)
+
 
     # =============================================================================
     # Right: detail of the selected cell
@@ -139,10 +154,10 @@ def render():
                                  format_func=lambda a: a if a == WHOLE else f"Anomaly {a}",
                                  label_visibility="collapsed")
 
-        c1, c2, c3, c4 = st.columns(4)
         if anomaly:  # how fast did each model detect this one?
-            delay = first_detection_table(op, sensor, rule).set_index("Anomaly").loc[int(anomaly)]
-            delay = {name: delay[f"{name} (s)"] for name in MODELS}
+            c1, c2, c3, c4 = st.columns(4)
+            found = first_detection_table(op, sensor, rule).set_index("Anomaly").loc[int(anomaly)]
+            delay = {name: found[f"{name} (s)"] for name in MODELS}
             for c, name in zip((c1, c2), MODELS):
                 c.metric(f"{name} detects after", "—" if delay[name] != delay[name] else f"{delay[name]:.0f} s",
                          help="Time from the start of the anomaly to the model's first alarm. The models check "
@@ -151,15 +166,23 @@ def render():
             event = events.loc[int(anomaly) - 1]
             seconds = (event["end"] - event["start"]).total_seconds()
             c4.metric("Anomaly lasts", f"{seconds / 60:.0f} min" if seconds >= 60 else f"{seconds:.0f} s")
+            if sensor is None and found["Earlier"] != "Not detected":
+                st.caption("First alarm raised by: "
+                           + " · ".join(f"**{name}** {found[f'{name} raised by']}" for name in MODELS))
         else:
             m = detection_metrics(ops, sensor, model, rule)
+            c1, c2, c3, c4, c5 = st.columns([103, 151, 120, 108, 75], gap="small")  # as wide as their text
             c1.metric("Events found", f"{m['events_detected']} of {m['events']}",
                       help="Annotated events with at least one alarm inside them.")
-            c2.metric("False alarms", m["FP"],
-                      help="Alarmed 30 s segments that end outside every annotated event.")
-            c3.metric("First detection", "—" if m["mean_delay_s"] is None else f"{m['mean_delay_s']:.0f} s",
+            c2.metric("Anomaly time flagged", f"{m['recall']:.0%}",
+                      help=f"Share of the 30 s segments inside annotated events that raise an alarm (recall): "
+                           f"{m['TP']} of {m['TP'] + m['FN']}. Low = only short parts of the events are noticed.")
+            c3.metric("False alarms", f"{m['FP']} of {m['TP'] + m['FP']}",
+                      help="Alarmed 30 s segments that end outside every annotated event, out of all alarmed "
+                           "segments.")
+            c4.metric("First detection", "—" if m["mean_delay_s"] is None else f"{m['mean_delay_s']:.0f} s",
                       help="Mean time from the start of an event to its first alarm (found events only).")
-            c4.metric("F1 score", f"{m['F1']:.2f}",
+            c5.metric("F1 score", f"{m['F1']:.2f}",
                       help="Combines precision (how many alarms are correct) and recall (how many event "
                            "segments are found).")
 
